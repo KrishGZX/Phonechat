@@ -8,14 +8,14 @@ function hang(tell){
   clearInterval(c.tick);if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
   PhoneBridge.view(false);c.box.remove();
 }
-async function setup(to,title){
+async function setup(to,title,offering){
   const box=overlay(),c=call={to,box};
   const video=el('video'),mine=el('canvas'),status=el('p',title+' · connecting…');
   video.autoplay=true;video.playsInline=true;video.style.cssText='flex:1;min-height:0;width:100%';
   mine.width=270;mine.height=480;mine.style.cssText='position:absolute;top:8px;right:8px;width:28%;border-radius:10px';
   let third=true;
   const bar=row(
-    btn('🎤',b=>{const t=c.stream.getAudioTracks()[0];t.enabled=!t.enabled;b.textContent=t.enabled?'🎤':'🔇'}),
+    btn('🎤',b=>{const t=c.stream&&c.stream.getAudioTracks()[0];if(!t)return alert('Microphone is not available.');t.enabled=!t.enabled;b.textContent=t.enabled?'🎤':'🔇'}),
     btn('📹',b=>{c.off=!c.off;b.textContent=c.off?'🚫':'📹'}),
     btn('🔄',()=>PhoneBridge.view(third=!third)),
     btn('📞 End',b=>{b.style.background='#c62828';hang(true)}));
@@ -25,10 +25,12 @@ async function setup(to,title){
   img.onload=()=>{if(!c.off)g.drawImage(img,0,0,270,480)};
   c.tick=setInterval(()=>{if(c.off){g.fillRect(0,0,270,480);return}const f=PhoneBridge.frame();if(f)img.src='data:image/jpeg;base64,'+f},80);
   PhoneBridge.view(true);
-  c.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  try{c.stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+  catch(e){c.stream=new MediaStream();alert('Microphone could not start. The call will continue without your voice.')}
   c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   c.stream.addTrack(mine.captureStream(12).getVideoTracks()[0]);
   c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
+  if(offering&&!c.stream.getAudioTracks().length)c.pc.addTransceiver('audio',{direction:'recvonly'});
   c.pc.ontrack=e=>{video.srcObject=e.streams[0];status.textContent=title};
   c.pc.onconnectionstatechange=()=>{if(c.pc.connectionState==='failed')status.textContent='Could not connect on this network'};
   return c;
@@ -41,7 +43,7 @@ async function describe(pc,d){
 }
 async function startCall(o,title){
   if(call)return;
-  try{const c=await setup(o,title);await send(o,await describe(c.pc,await c.pc.createOffer()))}
+  try{const c=await setup(o,title,true);await send(o,await describe(c.pc,await c.pc.createOffer()))}
   catch(e){alert('Call failed: '+e.message);hang(false)}
 }
 let seen=0;
