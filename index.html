@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhoneMod Chat</title><style>body{margin:0;padding:10px;background:#121519;color:#fff;font:16px sans-serif}
+button,input{font:inherit;padding:12px;margin:4px 0;border:0;border-radius:12px;background:#2a313c;color:#fff}
+.row{display:flex;gap:6px}.row>:first-child{flex:1;min-width:0}img{max-width:100%;border-radius:10px}
+.m{background:#252b35;border-radius:12px;padding:8px;margin:5px 30px 5px 0;overflow-wrap:anywhere}.me{margin:5px 0 5px 30px;background:#1565c0}</style></head>
+<body><div id="app">Loading…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const app=document.getElementById('app');
+let db,me,timer;
+function el(tag,text,fn,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e}
+function row(...c){const r=el('div',0,0,'row');r.append(...c);return r}
+function screen(...c){clearInterval(timer);app.replaceChildren(...c)}
+function ok(r){if(r.error){alert(r.error.message);throw r.error}return r.data}
+
+async function start(){
+  if(!window.PhoneBridge)return screen(el('p','Open this from PhoneMod in Minecraft.'));
+  db=supabase.createClient('https://xhaycqftzrcdtvtsvqjc.supabase.co','sb_publishable_8BkIw0iCtut6tfX_xkzvHQ_hCrqkvnq');
+  let s=ok(await db.auth.getSession()).session;
+  if(!s)s=ok(await db.auth.signInAnonymously()).session;
+  me=s.user.id;
+  const p=ok(await db.from('profiles').select().eq('id',me).maybeSingle());
+  if(p)return p.banned?screen(el('p','Your account is banned.')):home();
+  const i=el('input');i.placeholder='username (a-z, 0-9, _)';
+  screen(el('h3','Choose a username'),i,el('button','Create account',async()=>{
+    ok(await db.from('profiles').insert({id:me,username:i.value.trim().toLowerCase()}));home()}));
+}
+
+async function home(){
+  const users=ok(await db.from('profiles').select('id,username'));
+  const name=id=>(users.find(u=>u.id===id)||{}).username||'?';
+  const fr=ok(await db.from('friends').select());
+  const blocked=ok(await db.from('blocks').select()).map(b=>b.blocked);
+  const i=el('input');i.placeholder='Friend’s username';
+  const list=[el('h3','You: '+name(me)),row(i,el('button','Add',async()=>{
+    const u=users.find(u=>u.username===i.value.trim().toLowerCase());
+    if(!u)return alert('User not found');
+    ok(await db.from('friends').insert({a:me,b:u.id}));home()})),el('button','Refresh',home)];
+  for(const f of fr){
+    const o=f.a===me?f.b:f.a;
+    if(blocked.includes(o))list.push(row(el('button',name(o)+' (blocked)'),el('button','Unblock',async()=>{
+      ok(await db.from('blocks').delete().eq('blocked',o));home()})));
+    else if(f.accepted)list.push(row(el('button',name(o),()=>chat(o,name(o)))));
+    else if(f.b===me)list.push(row(el('button',name(o)+' wants to chat'),el('button','Accept',async()=>{
+      ok(await db.from('friends').update({accepted:true}).eq('a',o).eq('b',me));home()}),
+      el('button','✕',async()=>{ok(await db.from('friends').delete().eq('a',o).eq('b',me));home()})));
+    else list.push(el('p',name(o)+': request sent'));
+  }
+  screen(...list);
+}
+
+function chat(o,title){
+  const log=el('div'),i=el('input');i.placeholder='Message';i.maxLength=500;
+  let last='';
+  const send=async m=>{ok(await db.from('messages').insert({sender:me,receiver:o,...m}));load()};
+  async function load(){
+    const d=ok(await db.from('messages').select().or(`and(sender.eq.${me},receiver.eq.${o}),and(sender.eq.${o},receiver.eq.${me})`).order('id',{ascending:false}).limit(30)).reverse();
+    const key=o+(d.length?d[d.length-1].id:0);
+    if(key===last)return;last=key;
+    const nodes=await Promise.all(d.map(async m=>{
+      const b=el('div',m.body,0,'m'+(m.sender===me?' me':''));
+      if(m.image){const u=await db.storage.from('photos').createSignedUrl(m.image,3600);
+        if(u.data){const g=el('img');g.src=u.data.signedUrl;b.append(g)}}
+      return b}));
+    log.replaceChildren(...nodes);scrollTo(0,document.body.scrollHeight);
+  }
+  function gallery(){
+    const names=JSON.parse(PhoneBridge.photos());
+    screen(el('button','Back',()=>chat(o,title)),...(names.length?names.map(n=>{
+      const g=el('img');g.src='data:image/jpeg;base64,'+PhoneBridge.photo(n);
+      g.onclick=async()=>{const blob=await (await fetch(g.src)).blob(),path=me+'/'+Date.now()+'.jpg';
+        ok(await db.storage.from('photos').upload(path,blob,{contentType:'image/jpeg'}));
+        ok(await db.from('messages').insert({sender:me,receiver:o,image:path}));chat(o,title)};
+      return g}):[el('p','No game photos yet. Use the Camera app.')]));
+  }
+  screen(row(el('button','‹ '+title,home),el('button','Block',async()=>{if(confirmTap()){ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()}}),
+    el('button','Report',async()=>{ok(await db.from('reports').insert({reporter:me,reported:o}));alert('Reported')})),
+    log,row(i,el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
+  load();timer=setInterval(load,4000);
+}
+let tapped=0;
+function confirmTap(){const now=Date.now();if(now-tapped<3000)return true;tapped=now;alert('Tap Block again to confirm');return false}
+start().catch(e=>app.textContent=e.message);
+</script></body></html>
