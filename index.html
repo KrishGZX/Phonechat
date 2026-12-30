@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PhoneMod Chat</title><style>body{margin:0;padding:10px;background:#121519;color:#fff;font:16px sans-serif}
+<title>Block Vibes</title><style>body{margin:0;padding:10px;background:#121519;color:#fff;font:16px sans-serif}
 button,input{font:inherit;padding:12px;margin:4px 0;border:0;border-radius:12px;background:#2a313c;color:#fff}
 button:active{opacity:.6;transform:scale(.97)}h3{margin:8px 4px;color:#00e676}input{box-sizing:border-box;outline:none}input:focus{box-shadow:0 0 0 2px #00c853}.row{display:flex;gap:6px}.row>:first-child{flex:1;min-width:0}img{max-width:100%;border-radius:10px}
 .m{background:#252b35;border-radius:12px;padding:8px;margin:5px 30px 5px 0;overflow-wrap:anywhere}.me{margin:5px 0 5px 30px;background:#1565c0}</style></head>
@@ -29,7 +29,7 @@ async function start(){
   const p=ok(await db.from('profiles').select().eq('id',me).maybeSingle());
   if(p)return p.banned?screen(el('p','Your account is banned.')):home();
   const i=el('input');i.placeholder='username (a-z, 0-9, _)';
-  screen(el('h3','Choose a username'),i,el('button','Create account',async()=>{
+  screen(el('h3','Welcome to Block Vibes! Choose a username'),i,el('button','Create account',async()=>{
     ok(await db.from('profiles').insert({id:me,username:i.value.trim().toLowerCase()}));home()}));
 }
 
@@ -39,7 +39,7 @@ async function home(){
   const fr=ok(await db.from('friends').select());
   const blocked=ok(await db.from('blocks').select()).map(b=>b.blocked);
   const i=el('input');i.placeholder='Friend’s username';
-  const list=[el('h3','You: '+name(me)),row(i,el('button','Add',async()=>{
+  const list=[el('h3','Block Vibes · '+name(me)),row(i,el('button','Add',async()=>{
     const u=users.find(u=>u.username===i.value.trim().toLowerCase());
     if(!u)return alert('User not found');
     ok(await db.from('friends').insert({a:me,b:u.id}));home()})),el('button','Refresh',home)];
@@ -92,4 +92,4 @@ function chat(o,title){
   load();timer=setInterval(load,4000);
 }
 addEventListener('load',()=>start().catch(e=>app.textContent=e.message));
-</script><script src="call.js?v=4"></script><script src="social.js?v=1"></script></body></html>
+</script><script src="call.js?v=4"></script><script src="social.js?v=2"></script></body></html>
