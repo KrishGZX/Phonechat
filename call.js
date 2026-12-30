@@ -1,0 +1,83 @@
+let call=null;
+const send=(to,data)=>db.from('signals').insert({sender:me,receiver:to,data}).then(ok);
+const btn=(t,f)=>{const b=el('button',t,()=>f(b));b.style.flex='1';return b};
+function overlay(){const d=el('div');d.style.cssText='position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;padding:8px';document.body.append(d);return d}
+function hang(tell){
+  PhoneBridge.stopRing();if(!call)return;const c=call;call=null;
+  if(tell)send(c.to,{type:'bye'});
+  clearInterval(c.tick);if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
+  PhoneBridge.view(false);c.box.remove();
+}
+async function setup(to,title){
+  const box=overlay(),c=call={to,box};
+  const video=el('video'),mine=el('canvas'),status=el('p',title+' · connecting…');
+  video.autoplay=true;video.playsInline=true;video.style.cssText='flex:1;min-height:0;width:100%';
+  mine.width=270;mine.height=480;mine.style.cssText='position:absolute;top:8px;right:8px;width:28%;border-radius:10px';
+  let third=true;
+  const bar=row(
+    btn('🎤',b=>{const t=c.stream.getAudioTracks()[0];t.enabled=!t.enabled;b.textContent=t.enabled?'🎤':'🔇'}),
+    btn('📹',b=>{c.off=!c.off;b.textContent=c.off?'🚫':'📹'}),
+    btn('🔄',()=>PhoneBridge.view(third=!third)),
+    btn('📞 End',b=>{b.style.background='#c62828';hang(true)}));
+  bar.lastChild.style.background='#c62828';
+  box.append(status,video,mine,bar);
+  const g=mine.getContext('2d'),img=new Image();
+  img.onload=()=>{if(!c.off)g.drawImage(img,0,0,270,480)};
+  c.tick=setInterval(()=>{if(c.off){g.fillRect(0,0,270,480);return}const f=PhoneBridge.frame();if(f)img.src='data:image/jpeg;base64,'+f},80);
+  PhoneBridge.view(true);
+  c.stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  c.stream.addTrack(mine.captureStream(12).getVideoTracks()[0]);
+  c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
+  c.pc.ontrack=e=>{video.srcObject=e.streams[0];status.textContent=title};
+  c.pc.onconnectionstatechange=()=>{if(c.pc.connectionState==='failed')status.textContent='Could not connect on this network'};
+  return c;
+}
+async function describe(pc,d){
+  await pc.setLocalDescription(d);
+  await new Promise(r=>{if(pc.iceGatheringState==='complete')return r();
+    pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&r();setTimeout(r,3000)});
+  return pc.localDescription.toJSON();
+}
+async function startCall(o,title){
+  if(call)return;
+  try{const c=await setup(o,title);await send(o,await describe(c.pc,await c.pc.createOffer()))}
+  catch(e){alert('Call failed: '+e.message);hang(false)}
+}
+let seen=0;
+setInterval(async()=>{
+  if(!me)return;
+  const r=await db.from('signals').select().eq('receiver',me).gt('id',seen).gt('created',new Date(Date.now()-60000).toISOString()).order('id');
+  for(const s of r.data||[]){
+    if(s.id<=seen)continue;seen=s.id;
+    const d=s.data,from=s.sender;
+    if(d.type==='bye'){if(call&&call.to===from)hang(false);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
+    else if(d.type==='answer'&&call&&call.to===from)await call.pc.setRemoteDescription(d);
+    else if(d.type==='offer'&&!call){
+      const u=await db.from('profiles').select('username').eq('id',from).single(),name=u.data?.username||'Friend';
+      document.getElementById('ring')?.remove();
+      const box=overlay();box.id='ring';
+      PhoneBridge.notify(name+' is calling…',true);
+      box.append(el('h3',name+' is calling…'),row(btn('✅ Accept',async()=>{
+        box.remove();PhoneBridge.stopRing();
+        try{const c=await setup(from,name);await c.pc.setRemoteDescription(d);await send(from,await describe(c.pc,await c.pc.createAnswer()))}
+        catch(e){alert('Call failed: '+e.message);hang(true)}
+      }),btn('❌ Reject',()=>{box.remove();PhoneBridge.stopRing();send(from,{type:'bye'})})));
+    }
+  }
+},2000);
+
+let lastMsg=null,latest=null;
+setInterval(async()=>{
+  if(!me)return;
+  const r=await db.from('messages').select('id,sender,body').eq('receiver',me).order('id',{ascending:false}).limit(1);
+  if(r.error)return;
+  const m=r.data[0],id=m?m.id:0;
+  if(lastMsg!==null&&id>lastMsg){
+    const u=await db.from('profiles').select('username').eq('id',m.sender).single();
+    latest={id:m.sender,name:u.data?.username||'Friend'};
+    PhoneBridge.notify(latest.name+' sent you a message. Tap to check.',false);
+  }
+  lastMsg=id;
+},3000);
+function openLatest(){if(latest&&!call&&!document.getElementById('ring'))chat(latest.id,latest.name)}
