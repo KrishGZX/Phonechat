@@ -73,7 +73,7 @@ function chat(o,title){
         ok(await db.from('messages').insert({sender:me,receiver:o,image:path}));chat(o,title)};
       return g}):[el('p','No game photos yet. Use the Camera app.')]));
   }
-  screen(row(el('button','‹ '+title,home),el('button','Block',async()=>{if(confirmTap()){ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()}}),
+  screen(row(el('button','‹ '+title,home),el('button','📹',()=>startCall(o,title)),el('button','Block',async()=>{if(confirmTap()){ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()}}),
     el('button','Report',async()=>{ok(await db.from('reports').insert({reporter:me,reported:o}));alert('Reported')})),
     log,row(i,el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
   load();timer=setInterval(load,4000);
@@ -81,4 +81,4 @@ function chat(o,title){
 let tapped=0;
 function confirmTap(){const now=Date.now();if(now-tapped<3000)return true;tapped=now;alert('Tap Block again to confirm');return false}
 start().catch(e=>app.textContent=e.message);
-</script></body></html>
+</script><script src="call.js?v=2"></script></body></html>
