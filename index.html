@@ -11,7 +11,14 @@ let db,me,timer;
 function el(tag,text,fn,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e}
 function row(...c){const r=el('div',0,0,'row');r.append(...c);return r}
 function screen(...c){clearInterval(timer);app.replaceChildren(...c)}
-function ok(r){if(r.error){alert(r.error.message);throw r.error}return r.data}
+function popup(text,...buttons){const d=el('div');d.style.cssText='position:fixed;inset:0;z-index:20;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px';
+  const box=el('div');box.style.cssText='background:#252b35;border-radius:16px;padding:16px;text-align:center;max-width:100%';
+  const bar=el('div');bar.style.cssText='display:flex;gap:8px;justify-content:center';
+  for(const [label,fn,color] of buttons){const b=el('button',label,()=>{d.remove();if(fn)fn()});if(color)b.style.background=color;bar.append(b)}
+  box.append(el('p',text),bar);d.append(box);document.body.append(d)}
+window.alert=text=>popup(String(text),['OK']);
+function ok(r){if(r.error){const m=r.error.message;
+  alert(/row-level security/.test(m)?'You can’t send this to this user. One of you may have blocked the other.':/duplicate key/.test(m)?'That already exists.':/check constraint/.test(m)?'Use 3–20 letters, numbers or _.':m);throw r.error}return r.data}
 
 async function start(){
   if(!window.PhoneBridge)return screen(el('p','Open this from PhoneMod in Minecraft.'));
@@ -73,12 +80,10 @@ function chat(o,title){
         ok(await db.from('messages').insert({sender:me,receiver:o,image:path}));chat(o,title)};
       return g}):[el('p','No game photos yet. Use the Camera app.')]));
   }
-  screen(row(el('button','‹ '+title,home),el('button','📹',()=>startCall(o,title)),el('button','Block',async()=>{if(confirmTap()){ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()}}),
+  screen(row(el('button','‹ '+title,home),el('button','📹',()=>startCall(o,title)),el('button','Block',()=>popup('Block '+title+'?',['Cancel'],['Confirm block',async()=>{ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()},'#c62828'])),
     el('button','Report',async()=>{ok(await db.from('reports').insert({reporter:me,reported:o}));alert('Reported')})),
     log,row(i,el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
   load();timer=setInterval(load,4000);
 }
-let tapped=0;
-function confirmTap(){const now=Date.now();if(now-tapped<3000)return true;tapped=now;alert('Tap Block again to confirm');return false}
 start().catch(e=>app.textContent=e.message);
-</script><script src="call.js?v=2"></script></body></html>
+</script><script src="call.js?v=3"></script></body></html>
