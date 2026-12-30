@@ -3,15 +3,15 @@ const send=(to,data)=>db.from('signals').insert({sender:me,receiver:to,data}).th
 const btn=(t,f)=>{const b=el('button',t,()=>f(b));b.style.flex='1';return b};
 function overlay(){const d=el('div');d.style.cssText='position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;padding:8px';document.body.append(d);return d}
 function hang(tell){
-  PhoneBridge.stopRing();if(!call)return;const c=call;call=null;
+  PhoneBridge.stopRing();stopTone();if(!call)return;const c=call;call=null;
   if(tell)send(c.to,{type:'bye'});
-  clearInterval(c.tick);if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
+  clearInterval(c.tick);clearInterval(c.micTick);PhoneBridge.micStop?.();if(c.audio)c.audio.close();if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
   PhoneBridge.view(false);c.box.remove();
 }
 async function setup(to,title,offering){
   const box=overlay(),c=call={to,box};
   const video=el('video'),mine=el('canvas'),status=el('p',title+' · connecting…');
-  video.autoplay=true;video.playsInline=true;video.style.cssText='flex:1;min-height:0;width:100%';
+  video.poster='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';video.autoplay=true;video.playsInline=true;video.style.cssText='flex:1;min-height:0;width:100%';
   mine.width=270;mine.height=480;mine.style.cssText='position:absolute;top:8px;right:8px;width:28%;border-radius:10px';
   let third=true;
   const bar=row(
@@ -26,7 +26,7 @@ async function setup(to,title,offering){
   c.tick=setInterval(()=>{if(c.off){g.fillRect(0,0,270,480);return}const f=PhoneBridge.frame();if(f)img.src='data:image/jpeg;base64,'+f},80);
   PhoneBridge.view(true);
   try{c.stream=await navigator.mediaDevices.getUserMedia({audio:true})}
-  catch(e){c.stream=new MediaStream();alert('Microphone could not start. The call will continue without your voice.')}
+  catch(e){c.stream=nativeMic(c);if(!c.stream.getTracks().length)alert('Microphone could not start. The call will continue without your voice.')}
   c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   c.stream.addTrack(mine.captureStream(12).getVideoTracks()[0]);
   c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
@@ -43,7 +43,7 @@ async function describe(pc,d){
 }
 async function startCall(o,title){
   if(call)return;
-  try{const c=await setup(o,title,true);await send(o,await describe(c.pc,await c.pc.createOffer()))}
+  try{const c=await setup(o,title,true);startTone();await send(o,await describe(c.pc,await c.pc.createOffer()))}
   catch(e){alert('Call failed: '+e.message);hang(false)}
 }
 let seen=0;
@@ -54,7 +54,7 @@ setInterval(async()=>{
     if(s.id<=seen)continue;seen=s.id;
     const d=s.data,from=s.sender;
     if(d.type==='bye'){if(call&&call.to===from)hang(false);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
-    else if(d.type==='answer'&&call&&call.to===from)await call.pc.setRemoteDescription(d);
+    else if(d.type==='answer'&&call&&call.to===from){stopTone();await call.pc.setRemoteDescription(d)}
     else if(d.type==='offer'&&!call){
       const u=await db.from('profiles').select('username').eq('id',from).single(),name=u.data?.username||'Friend';
       document.getElementById('ring')?.remove();
@@ -83,3 +83,32 @@ setInterval(async()=>{
   lastMsg=id;
 },3000);
 function openLatest(){if(latest&&!call&&!document.getElementById('ring'))chat(latest.id,latest.name)}
+
+function nativeMic(c){
+  if(!PhoneBridge.micStart||!PhoneBridge.micStart())return new MediaStream();
+  const ac=c.audio=new AudioContext(),out=ac.createMediaStreamDestination();let at=0;
+  ac.resume();
+  c.micTick=setInterval(()=>{
+    const s=atob(PhoneBridge.micRead()),n=s.length>>1;if(!n)return;
+    const buf=ac.createBuffer(1,n,16000),d=buf.getChannelData(0);
+    for(let i=0;i<n;i++){let v=s.charCodeAt(2*i)|s.charCodeAt(2*i+1)<<8;if(v>32767)v-=65536;d[i]=v/32768}
+    const src=ac.createBufferSource();src.buffer=buf;src.connect(out);
+    at=Math.max(at,ac.currentTime+.05);if(at>ac.currentTime+.5)at=ac.currentTime+.05;
+    src.start(at);at+=buf.duration;
+  },80);
+  return out.stream;
+}
+let tone=null;
+function stopTone(){if(!tone)return;clearInterval(tone.tick);tone.ac.close();tone=null}
+function startTone(){
+  stopTone();const ac=new AudioContext();ac.resume();
+  const beep=()=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=425;g.gain.value=.15;o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+1)};
+  beep();tone={ac,tick:setInterval(beep,3000)};
+}
+async function ping(){
+  if(!me)return;
+  const r=await db.rpc('ping');if(r.error)return;
+  online=new Set(r.data);
+  document.querySelectorAll('[data-o]').forEach(d=>d.style.background=online.has(d.dataset.o)?'#00e676':'#777');
+}
+setInterval(ping,10000);setTimeout(ping,2000);
