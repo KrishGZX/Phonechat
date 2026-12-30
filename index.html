@@ -7,7 +7,7 @@ button:active{opacity:.6;transform:scale(.97)}h3{margin:8px 4px;color:#00e676}in
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 const app=document.getElementById('app');
-let db,me,timer;
+let db,me,timer,online=new Set();
 function el(tag,text,fn,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(fn)e.onclick=fn;if(cls)e.className=cls;return e}
 function row(...c){const r=el('div',0,0,'row');r.append(...c);return r}
 function screen(...c){clearInterval(timer);app.replaceChildren(...c)}
@@ -47,13 +47,14 @@ async function home(){
     const o=f.a===me?f.b:f.a;
     if(blocked.includes(o))list.push(row(el('button',name(o)+' (blocked)'),el('button','Unblock',async()=>{
       ok(await db.from('blocks').delete().eq('blocked',o));home()})));
-    else if(f.accepted)list.push(row(el('button',name(o),()=>chat(o,name(o)))));
+    else if(f.accepted){const b=el('button',name(o),()=>chat(o,name(o))),dot=el('span');dot.dataset.o=o;dot.style.cssText='display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:'+(online.has(o)?'#00e676':'#777');b.prepend(dot);list.push(row(b))}
     else if(f.b===me)list.push(row(el('button',name(o)+' wants to chat'),el('button','Accept',async()=>{
       ok(await db.from('friends').update({accepted:true}).eq('a',o).eq('b',me));home()}),
       el('button','✕',async()=>{ok(await db.from('friends').delete().eq('a',o).eq('b',me));home()})));
     else list.push(el('p',name(o)+': request sent'));
   }
-  screen(...list);
+  users_me=(await db.from('profiles').select('creator').eq('id',me).single()).data||{};
+  screen(nav(),...list);
 }
 
 function chat(o,title){
@@ -72,18 +73,23 @@ function chat(o,title){
     log.replaceChildren(...nodes);scrollTo(0,document.body.scrollHeight);
   }
   function gallery(){
-    const names=JSON.parse(PhoneBridge.photos());
-    screen(el('button','Back',()=>chat(o,title)),...(names.length?names.map(n=>{
-      const g=el('img');g.src='data:image/jpeg;base64,'+PhoneBridge.photo(n);
-      g.onclick=async()=>{const blob=await (await fetch(g.src)).blob(),path=me+'/'+Date.now()+'.jpg';
+    const names=JSON.parse(PhoneBridge.photos());let picked=null;
+    const sendBtn=el('button','Send photo',async()=>{
+      if(!picked)return;sendBtn.disabled=true;
+      try{const blob=await (await fetch(picked.src)).blob(),path=me+'/'+Date.now()+'.jpg';
         ok(await db.storage.from('photos').upload(path,blob,{contentType:'image/jpeg'}));
-        ok(await db.from('messages').insert({sender:me,receiver:o,image:path}));chat(o,title)};
-      return g}):[el('p','No game photos yet. Use the Camera app.')]));
+        ok(await db.from('messages').insert({sender:me,receiver:o,image:path}));chat(o,title)}
+      catch(e){sendBtn.disabled=false}});
+    sendBtn.disabled=true;sendBtn.style.cssText='position:sticky;bottom:8px;width:100%;background:#00a152';
+    const imgs=names.map(n=>{const g=el('img');g.src='data:image/jpeg;base64,'+PhoneBridge.photo(n);
+      g.style.cssText='border:4px solid transparent;box-sizing:border-box';
+      g.onclick=()=>{if(picked)picked.style.borderColor='transparent';picked=g;g.style.borderColor='#00e676';sendBtn.disabled=false};return g});
+    screen(el('button','Back',()=>chat(o,title)),...(imgs.length?[...imgs,sendBtn]:[el('p','No game photos yet. Use the Camera app.')]));
   }
   screen(row(el('button','‹ '+title,home),el('button','📹',()=>startCall(o,title)),el('button','Block',()=>popup('Block '+title+'?',['Cancel'],['Confirm block',async()=>{ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()},'#c62828'])),
     el('button','Report',async()=>{ok(await db.from('reports').insert({reporter:me,reported:o}));alert('Reported')})),
     log,row(i,el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
   load();timer=setInterval(load,4000);
 }
-start().catch(e=>app.textContent=e.message);
-</script><script src="call.js?v=3"></script></body></html>
+addEventListener('load',()=>start().catch(e=>app.textContent=e.message));
+</script><script src="call.js?v=4"></script><script src="social.js?v=1"></script></body></html>
