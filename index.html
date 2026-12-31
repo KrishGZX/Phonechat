@@ -42,7 +42,7 @@ async function home(){
   const list=[el('h3','Block Vibes · '+name(me)),row(i,el('button','Add',async()=>{
     const u=users.find(u=>u.username===i.value.trim().toLowerCase());
     if(!u)return alert('User not found');
-    ok(await db.from('friends').insert({a:me,b:u.id}));home()})),el('button','Refresh',home)];
+    ok(await db.from('friends').insert({a:me,b:u.id}));home()})),el('button','Refresh',home),row(el('button','👥 Groups',groups),el('button','📞 Call history',callHistory))];
   for(const f of fr){
     const o=f.a===me?f.b:f.a;
     if(blocked.includes(o))list.push(row(el('button',name(o)+' (blocked)'),el('button','Unblock',async()=>{
@@ -67,8 +67,7 @@ function chat(o,title){
     if(key===last)return;last=key;
     const nodes=await Promise.all(d.map(async m=>{
       const b=el('div',m.body,0,'m'+(m.sender===me?' me':''));
-      if(m.image){const u=await db.storage.from('photos').createSignedUrl(m.image,3600);
-        if(u.data){const g=el('img');g.src=u.data.signedUrl;b.append(g)}}
+      if(m.image)await attach(b,m.image);
       return b}));
     log.replaceChildren(...nodes);scrollTo(0,document.body.scrollHeight);
   }
@@ -88,8 +87,8 @@ function chat(o,title){
   }
   screen(row(el('button','‹ '+title,home),el('button','📹',()=>startCall(o,title)),el('button','Block',()=>popup('Block '+title+'?',['Cancel'],['Confirm block',async()=>{ok(await db.from('blocks').insert({blocker:me,blocked:o}));home()},'#c62828'])),
     el('button','Report',async()=>{ok(await db.from('reports').insert({reporter:me,reported:o}));alert('Reported')})),
-    log,row(i,el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
+    log,row(i,voiceButton(path=>send({image:path})),el('button','📷',gallery),el('button','Send',()=>{const t=i.value.trim();if(t){i.value='';send({body:t})}})));
   load();timer=setInterval(load,4000);
 }
 addEventListener('load',()=>start().catch(e=>app.textContent=e.message));
-</script><script src="call.js?v=5"></script><script src="social.js?v=4"></script></body></html>
+</script><script src="extra.js?v=1"></script><script src="call.js?v=6"></script><script src="social.js?v=4"></script></body></html>

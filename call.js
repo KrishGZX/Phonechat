@@ -1,5 +1,6 @@
 let call=null,ringFrom=null,ringTimer=0;
-function closeRing(){ringFrom=null;clearTimeout(ringTimer);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
+let ringInfo=null;
+function closeRing(answered){if(ringInfo&&!answered)logCall(ringInfo.id,ringInfo.name,'missed');ringInfo=null;ringFrom=null;clearTimeout(ringTimer);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
 const send=(to,data)=>db.from('signals').insert({sender:me,receiver:to,data}).then(ok);
 const btn=(t,f)=>{const b=el('button',t,()=>f(b));b.style.flex='1';return b};
 function overlay(){const d=el('div');d.style.cssText='position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;padding:8px';document.body.append(d);return d}
@@ -50,6 +51,7 @@ async function startCall(o,title){
   const p=setup(o,title,true),c=call;
   try{
     if(!await p)return;
+    logCall(o,title,'out');
     startTone();
     const offer=await describe(c.pc,await c.pc.createOffer());
     if(call!==c)return;
@@ -72,14 +74,16 @@ setInterval(async()=>{
     else if(d.type==='answer'&&call&&call.to===from){call.answered=true;clearTimeout(call.timer);stopTone();await call.pc.setRemoteDescription(d)}
     else if(d.type==='offer'){
       if(call||(ringFrom&&ringFrom!==from)){send(from,{type:'bye',reason:'busy'});continue}
+      if(ringFrom===from)ringInfo=null;
       closeRing();ringFrom=from;
       const u=await db.from('profiles').select('username').eq('id',from).single(),name=u.data?.username||'Friend';
       if(ringFrom!==from||call)continue;
+      ringInfo={id:from,name};
       const box=overlay();box.id='ring';
       PhoneBridge.notify(name+' is calling…',true);
-      ringTimer=setTimeout(closeRing,35000);
+      ringTimer=setTimeout(()=>closeRing(),35000);
       box.append(el('h3',name+' is calling…'),row(btn('✅ Accept',async()=>{
-        closeRing();
+        closeRing(true);logCall(from,name,'in');
         const p=setup(from,name),c=call;
         try{
           if(!await p)return;
@@ -87,7 +91,7 @@ setInterval(async()=>{
           const answer=await describe(c.pc,await c.pc.createAnswer());
           if(call===c)await send(from,answer);
         }catch(e){if(call===c){alert('Call failed: '+e.message);hang(true)}}
-      }),btn('❌ Reject',()=>{closeRing();send(from,{type:'bye'})})));
+      }),btn('❌ Reject',()=>{closeRing(true);logCall(from,name,'rejected');send(from,{type:'bye'})})));
     }
   }
 },2000);
