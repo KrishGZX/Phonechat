@@ -1,11 +1,12 @@
-let call=null;
+let call=null,ringFrom=null,ringTimer=0;
+function closeRing(){ringFrom=null;clearTimeout(ringTimer);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
 const send=(to,data)=>db.from('signals').insert({sender:me,receiver:to,data}).then(ok);
 const btn=(t,f)=>{const b=el('button',t,()=>f(b));b.style.flex='1';return b};
 function overlay(){const d=el('div');d.style.cssText='position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;padding:8px';document.body.append(d);return d}
 function hang(tell){
   PhoneBridge.stopRing();stopTone();if(!call)return;const c=call;call=null;
   if(tell)send(c.to,{type:'bye'});
-  clearInterval(c.tick);clearInterval(c.micTick);PhoneBridge.micStop?.();if(c.audio)c.audio.close();if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
+  clearTimeout(c.timer);clearInterval(c.tick);clearInterval(c.micTick);PhoneBridge.micStop?.();if(c.audio)c.audio.close();if(c.pc)c.pc.close();if(c.stream)c.stream.getTracks().forEach(t=>t.stop());
   PhoneBridge.view(false);c.box.remove();
 }
 async function setup(to,title,offering){
@@ -25,8 +26,11 @@ async function setup(to,title,offering){
   img.onload=()=>{if(!c.off)g.drawImage(img,0,0,270,480)};
   c.tick=setInterval(()=>{if(c.off){g.fillRect(0,0,270,480);return}const f=PhoneBridge.frame();if(f)img.src='data:image/jpeg;base64,'+f},80);
   PhoneBridge.view(true);
-  try{c.stream=await navigator.mediaDevices.getUserMedia({audio:true})}
-  catch(e){c.stream=nativeMic(c);if(!c.stream.getTracks().length)alert('Microphone could not start. The call will continue without your voice.')}
+  let stream=null;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){}
+  if(call!==c){stream?.getTracks().forEach(t=>t.stop());return null}
+  if(!stream){stream=nativeMic(c);if(!stream.getTracks().length)alert('Microphone could not start. The call will continue without your voice.')}
+  c.stream=stream;
   c.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   c.stream.addTrack(mine.captureStream(12).getVideoTracks()[0]);
   c.stream.getTracks().forEach(t=>c.pc.addTrack(t,c.stream));
@@ -42,9 +46,17 @@ async function describe(pc,d){
   return pc.localDescription.toJSON();
 }
 async function startCall(o,title){
-  if(call)return;
-  try{const c=await setup(o,title,true);startTone();await send(o,await describe(c.pc,await c.pc.createOffer()))}
-  catch(e){alert('Call failed: '+e.message);hang(false)}
+  if(call||ringFrom)return;
+  const p=setup(o,title,true),c=call;
+  try{
+    if(!await p)return;
+    startTone();
+    const offer=await describe(c.pc,await c.pc.createOffer());
+    if(call!==c)return;
+    await send(o,offer);
+    if(call!==c){send(o,{type:'bye'});return}
+    if(!c.answered)c.timer=setTimeout(()=>{if(call===c&&!c.answered){hang(true);alert('No answer')}},30000);
+  }catch(e){if(call===c){alert('Call failed: '+e.message);hang(false)}}
 }
 let seen=0;
 setInterval(async()=>{
@@ -53,18 +65,29 @@ setInterval(async()=>{
   for(const s of r.data||[]){
     if(s.id<=seen)continue;seen=s.id;
     const d=s.data,from=s.sender;
-    if(d.type==='bye'){if(call&&call.to===from)hang(false);document.getElementById('ring')?.remove();PhoneBridge.stopRing()}
-    else if(d.type==='answer'&&call&&call.to===from){stopTone();await call.pc.setRemoteDescription(d)}
-    else if(d.type==='offer'&&!call){
+    if(d.type==='bye'){
+      if(call&&call.to===from){hang(false);if(d.reason==='busy')alert('User is busy')}
+      if(ringFrom===from)closeRing();
+    }
+    else if(d.type==='answer'&&call&&call.to===from){call.answered=true;clearTimeout(call.timer);stopTone();await call.pc.setRemoteDescription(d)}
+    else if(d.type==='offer'){
+      if(call||(ringFrom&&ringFrom!==from)){send(from,{type:'bye',reason:'busy'});continue}
+      closeRing();ringFrom=from;
       const u=await db.from('profiles').select('username').eq('id',from).single(),name=u.data?.username||'Friend';
-      document.getElementById('ring')?.remove();
+      if(ringFrom!==from||call)continue;
       const box=overlay();box.id='ring';
       PhoneBridge.notify(name+' is calling…',true);
+      ringTimer=setTimeout(closeRing,35000);
       box.append(el('h3',name+' is calling…'),row(btn('✅ Accept',async()=>{
-        box.remove();PhoneBridge.stopRing();
-        try{const c=await setup(from,name);await c.pc.setRemoteDescription(d);await send(from,await describe(c.pc,await c.pc.createAnswer()))}
-        catch(e){alert('Call failed: '+e.message);hang(true)}
-      }),btn('❌ Reject',()=>{box.remove();PhoneBridge.stopRing();send(from,{type:'bye'})})));
+        closeRing();
+        const p=setup(from,name),c=call;
+        try{
+          if(!await p)return;
+          await c.pc.setRemoteDescription(d);
+          const answer=await describe(c.pc,await c.pc.createAnswer());
+          if(call===c)await send(from,answer);
+        }catch(e){if(call===c){alert('Call failed: '+e.message);hang(true)}}
+      }),btn('❌ Reject',()=>{closeRing();send(from,{type:'bye'})})));
     }
   }
 },2000);
