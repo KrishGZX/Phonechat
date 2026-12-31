@@ -16,12 +16,19 @@ async function run(name,args,question){
 async function load(){
   const r=await db.rpc('admin_data');
   if(r.error||!r.data)return alert(r.error?r.error.message:'This account is not an owner.');
-  const {users,posts}=r.data;
-  const list=[el('button','Refresh',load),el('h2','Posts ('+posts.length+')')];
+  const {users,posts,user_reports}=r.data;
+  const list=[el('button','Refresh',load),el('h2','Player reports ('+user_reports.length+')'),
+    ...user_reports.map(x=>card(el('div','⚠️ '+x.reporter+' reported '+x.reported+' · '+new Date(x.created).toLocaleString()))),
+    el('h2','Posts ('+posts.length+')')];
   for(const p of posts){
-    const c=card(el('b',p.username+(p.reports?' · ⚠️ '+p.reports+' report(s)':'')),el('div',new Date(p.created).toLocaleString()));
+    const c=card(el('b',p.username+(p.reports.length?' · ⚠️ Reported':'')),el('div',new Date(p.created).toLocaleString()));
     if(p.body)c.append(el('p',p.body));
     if(p.image){const u=await db.storage.from('photos').createSignedUrl(p.image,3600);if(u.data){const g=el('img');g.src=u.data.signedUrl;c.append(g)}}
+    c.append(el('p','❤️ '+p.likes.length+(p.likes.length?': '+p.likes.join(', '):'')));
+    if(p.reports.length)c.append(el('p','⚠️ Reported by: '+p.reports.join(', ')));
+    c.append(el('b','💬 Comments ('+p.comments.length+')'));
+    for(const m of p.comments)c.append(card(el('div',m.name+': '+m.body),
+      el('button','Delete comment',()=>run('admin_del_comment',{target:m.id},'Delete this comment?'))));
     c.append(el('button','Delete post',()=>run('admin_del_post',{target:p.id},'Delete this post?')));
     list.push(c);
   }
