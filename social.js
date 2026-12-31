@@ -54,7 +54,8 @@ async function profile(id){
   const u=ok(await db.from('profiles').select('username,creator,avatar').eq('id',id).single());
   const f=ok(await db.from('follows').select().or(`follower.eq.${id},followed.eq.${id}`));
   const following=f.some(x=>x.follower===me&&x.followed===id);
-  const info=el('p',f.filter(x=>x.followed===id).length+' followers · '+f.filter(x=>x.follower===id).length+' following');
+  const followers=f.filter(x=>x.followed===id).map(x=>x.follower),followed=f.filter(x=>x.follower===id).map(x=>x.followed);
+  const info=row(el('button',followers.length+' followers',()=>followList(id,'Followers',followers)),el('button',followed.length+' following',()=>followList(id,'Following',followed)));
   const bar=id===me?[el('button','⚙️ Edit account',()=>editAccount(u))]:[row(
     el('button',following?'Unfollow':'Follow',async()=>{ok(following?await db.from('follows').delete().eq('follower',me).eq('followed',id):await db.from('follows').insert({follower:me,followed:id}));profile(id)}),
     el('button','Chat request',async()=>{ok(await db.from('friends').insert({a:me,b:id}));alert('Request sent')}))];
@@ -67,6 +68,11 @@ async function profile(id){
   app.children[0].after(face(u.avatar,72),el('h3',tag(u)),info,...bar);
 }
 let users_me={};
+
+async function followList(id,title,ids){
+  const list=ids.length?ok(await db.from('profiles').select('id,username,creator,avatar').in('id',ids.slice(0,200)).eq('banned',false).order('username')):[];
+  screen(el('button','‹ Back',()=>profile(id)),el('h3',title),...(list.length?list.map(u=>row(el('button',tag(u),()=>profile(u.id)),face(u.avatar))):[el('p','No one yet.')]));
+}
 
 function face(a,size=36){
   const d=el('div');d.style.cssText=`flex:none;width:${size}px;height:${size}px;font-size:${size*.7}px;line-height:${size}px;text-align:center;border-radius:50%;overflow:hidden`;
