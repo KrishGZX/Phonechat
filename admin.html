@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Block Vibes Owner</title><style>body{margin:0;padding:12px;background:#121519;color:#fff;font:16px sans-serif}
+button,input{font:inherit;padding:11px;margin:3px;border:0;border-radius:10px;background:#2a313c;color:#fff}
+div.c{background:#252b35;border-radius:12px;padding:10px;margin:8px 0;overflow-wrap:anywhere}img{max-width:100%;border-radius:8px}</style></head>
+<body><div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const app=document.getElementById('app');
+const db=supabase.createClient('https://xhaycqftzrcdtvtsvqjc.supabase.co','sb_publishable_8BkIw0iCtut6tfX_xkzvHQ_hCrqkvnq',{auth:{persistSession:false}});
+function el(tag,text,fn){const e=document.createElement(tag);if(text)e.textContent=text;if(fn)e.onclick=fn;return e}
+function card(...c){const d=el('div');d.className='c';d.append(...c);return d}
+async function run(name,args,question){
+  if(question&&!confirm(question))return;
+  const r=await db.rpc(name,args);if(r.error)return alert(r.error.message);load();
+}
+async function load(){
+  const r=await db.rpc('admin_data');
+  if(r.error||!r.data)return alert(r.error?r.error.message:'This account is not an owner.');
+  const {users,posts}=r.data;
+  const list=[el('button','Refresh',load),el('h2','Posts ('+posts.length+')')];
+  for(const p of posts){
+    const c=card(el('b',p.username+(p.reports?' · ⚠️ '+p.reports+' report(s)':'')),el('div',new Date(p.created).toLocaleString()));
+    if(p.body)c.append(el('p',p.body));
+    if(p.image){const u=await db.storage.from('photos').createSignedUrl(p.image,3600);if(u.data){const g=el('img');g.src=u.data.signedUrl;c.append(g)}}
+    c.append(el('button','Delete post',()=>run('admin_del_post',{target:p.id},'Delete this post?')));
+    list.push(c);
+  }
+  list.push(el('h2','Players ('+users.length+')'));
+  for(const u of users){
+    const banned=new Date(u.banned_until)>new Date();
+    const c=card(el('b',u.username+(u.creator?' 👑':'')),el('div','Joined '+new Date(u.created_at).toLocaleString()+(banned?' · Banned':'')));
+    if(!u.creator)c.append(
+      el('button','Ban 1 day',()=>run('admin_ban',{target:u.id,days:1})),
+      el('button','Ban 7 days',()=>run('admin_ban',{target:u.id,days:7})),
+      el('button','Unban',()=>run('admin_ban',{target:u.id,days:0})),
+      el('button','Delete account',()=>run('admin_delete',{target:u.id},'Delete '+u.username+' for good?')));
+    list.push(c);
+  }
+  app.replaceChildren(...list);
+}
+const email=el('input'),pass=el('input');
+email.type='email';email.placeholder='Email';pass.type='password';pass.placeholder='Password';
+app.append(el('h2','Block Vibes Owner'),email,pass,el('button','Log in',async()=>{
+  const r=await db.auth.signInWithPassword({email:email.value.trim(),password:pass.value});
+  if(r.error)return alert(r.error.message);load()}));
+</script></body></html>
