@@ -27,7 +27,7 @@ async function start(){
   if(!s)s=ok(await db.auth.signInAnonymously()).session;
   me=s.user.id;
   const p=ok(await db.from('profiles').select().eq('id',me).maybeSingle());
-  if(p)return p.banned?screen(el('p','Your account is banned.')):home();
+  if(p)return p.banned||new Date(p.banned_until)>new Date()?screen(el('p','Your account is banned.')):home();
   const i=el('input');i.placeholder='username (a-z, 0-9, _)';
   screen(el('h3','Welcome to Block Vibes! Choose a username'),i,el('button','Create account',async()=>{
     ok(await db.from('profiles').insert({id:me,username:i.value.trim().toLowerCase()}));home()}));
@@ -92,4 +92,4 @@ function chat(o,title){
   load();timer=setInterval(load,4000);
 }
 addEventListener('load',()=>start().catch(e=>app.textContent=e.message));
-</script><script src="call.js?v=4"></script><script src="social.js?v=2"></script></body></html>
+</script><script src="call.js?v=4"></script><script src="social.js?v=3"></script></body></html>
