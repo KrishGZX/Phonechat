@@ -58,6 +58,11 @@ async function profile(id){
   const bar=id===me?[el('button','⚙️ Edit account',()=>editAccount(u))]:[row(
     el('button',following?'Unfollow':'Follow',async()=>{ok(following?await db.from('follows').delete().eq('follower',me).eq('followed',id):await db.from('follows').insert({follower:me,followed:id}));profile(id)}),
     el('button','Chat request',async()=>{ok(await db.from('friends').insert({a:me,b:id}));alert('Request sent')}))];
+  if(users_me.creator&&id!==me&&!u.creator){
+    const ban=days=>async()=>{ok(await db.rpc('admin_ban',{target:id,days}));alert(days?'Banned for '+days+' day(s)':'Unbanned')};
+    bar.push(row(el('button','Ban 1 day',ban(1)),el('button','Ban 7 days',ban(7)),el('button','Unban',ban(0))),
+      el('button','🗑️ Delete this account',()=>popup('Delete '+u.username+'’s account for good?',['Cancel'],['Delete',async()=>{ok(await db.rpc('admin_delete',{target:id}));people()},'#c62828'])));
+  }
   await feed(id);
   app.children[0].after(face(u.avatar,72),el('h3',tag(u)),info,...bar);
 }
